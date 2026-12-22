@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyRecord, addSpools, markOpened, setIssue, markEmpty, moveSpool, setLeft, getSpool, getFilament, inPlace, filamentCounts,
   shelfCounts, shelf, defaultTicks, applyProposal, declineProposal, orderKnown, keepListed, spoolId } from '../site/core.js';
+import * as C from '../site/core.js';
 
 const DAY = '2026-11-06';
 const BLACK = { brand: 'Bambu Lab', line: 'PLA Basic', lineId: 'GFA00', material: 'PLA', colour: 'Black', values: ['#000000'], code: 'K0', diameter: 1.75 };
@@ -167,4 +168,38 @@ test('issues arrive through a proposal, on new spools or ones already there; spo
     { type: 'newSpools', ref: 'n1', count: 1, net: 1000, place: 'Open', issue: 'Damaged', filament: WHITE, sure: 'Sure' }] };
   const out = applyProposal(rec, p, undefined, DAY).rec;
   assert.deepEqual(out.spools.map((s) => [s.place.kind, s.issue]), [['Sealed', 'Needs respooling'], ['Open', 'Damaged']]);
+});
+
+test('Delete removes a spool, its number goes to the next one added, and the old record is untouched', () => {
+  const black = { brand: 'X', line: 'PLA', material: 'PLA', colour: 'Black' }, red = { ...black, colour: 'Red' };
+  const a = C.addSpools(C.emptyRecord(), { filament: black, count: 4 }).rec;
+  const b = C.deleteSpool(C.deleteSpool(a, 'FM-004'), 'FM-002');
+  assert.deepEqual(b.spools.map((s) => s.id), ['FM-001', 'FM-003']);
+  assert.equal(a.spools.length, 4);
+  const r = C.addSpools(b, { filament: red, count: 3 });
+  assert.deepEqual(r.ids, ['FM-002', 'FM-004', 'FM-005']);
+  assert.equal(C.getSpool(r.rec, 'FM-002').history.length, 1);
+  assert.equal(new Set(r.rec.spools.map((s) => s.id)).size, 5);
+  assert.throws(() => C.deleteSpool(b, 'FM-002'), /No spool/);
+});
+
+test('An empty spool keeps its number; deleting the last spool of a filament removes the filament', () => {
+  const black = { brand: 'X', line: 'PLA', material: 'PLA', colour: 'Black' }, red = { ...black, colour: 'Red' };
+  let r = C.addSpools(C.emptyRecord(), { filament: black }).rec;
+  r = C.markEmpty(r, 'FM-001');
+  const two = C.addSpools(r, { filament: red });
+  assert.deepEqual(two.ids, ['FM-002']);
+  const gone = C.deleteSpool(two.rec, 'FM-002');
+  assert.deepEqual(gone.filaments.map((f) => f.colour), ['Black']);
+  assert.deepEqual(gone.spools.map((s) => s.id), ['FM-001']);
+});
+
+test('A number a waiting proposal names is not given to another spool', () => {
+  const f = { brand: 'X', line: 'PLA', material: 'PLA', colour: 'Black' };
+  const rec = C.deleteSpool(C.addSpools(C.emptyRecord(), { filament: f, count: 2 }).rec, 'FM-001');
+  const p = { format: 1, id: 'p', status: 'Waiting', source: { kind: 'Print' }, changes: [{ type: 'newSpools', filament: f, count: 1, net: 1000, sure: 'Sure' }, { type: 'spoolOpened', spool: 'FM-001', sure: 'Sure' }] };
+  assert.deepEqual(C.heldIds([p, { ...p, status: 'Accepted' }]), ['FM-001']);
+  assert.deepEqual(C.addSpools(rec, { filament: f, hold: C.heldIds([p]) }).ids, ['FM-003']);
+  assert.throws(() => C.applyProposal(rec, p), /No spool FM-001/);
+  assert.deepEqual(C.applyProposal(rec, p, [true, false]).proposal.added, { c1: ['FM-003'] });
 });

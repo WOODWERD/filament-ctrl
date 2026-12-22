@@ -1,5 +1,5 @@
 // Filament Ctrl: the screens (FM-S01 to FM-S13, FM-U01 to FM-U16). Plain DOM, one delegated click handler, as Photo Ctrl.
-import { emptyRecord, addSpools, markOpened, markEmpty, moveSpool, setLeft, setIssue, getSpool, getFilament, inPlace, filamentCounts,
+import { emptyRecord, addSpools, markOpened, markEmpty, deleteSpool, heldIds, moveSpool, setLeft, setIssue, getSpool, getFilament, inPlace, filamentCounts,
   shelfCounts, shelf, defaultTicks, applyProposal, declineProposal, placeText, SLOTS, ISSUES, isoToday } from './core.js';
 import { client, standin, standinAllowed } from './github.js';
 import * as db from './store.js';
@@ -246,7 +246,7 @@ function shelfView() {
         <span class="mono">${grams(r.grams)}</span>${r.low ? low() : '<span></span>'}</button>`).join('')}`).join('')
       : `<div class="empty">${S.rec.spools.length ? 'Nothing here with this filter or search.' : 'No spools yet. Add spools, or ask Claude to read your orders.'}</div>`}`;
   const detail = S.open ? filamentDetail(S.open) : '';
-  if (!wide.matches) return S.open ? `<button type="button" class="lnk" data-act="closef">‹ Shelf</button>${detail}` : list;
+  if (!wide.matches) return detail ? `<button type="button" class="lnk" data-act="closef">‹ Shelf</button>${detail}` : list;
   return `<div class="ld"><div class="lcol">${list}</div><div class="dcol">${detail || '<div class="empty">Choose a filament to see its spools.</div>'}</div></div>`;
 }
 
@@ -286,6 +286,9 @@ function sheetView() {
   const live = s.place.kind !== 'Empty';
   const issues = S.sheet.issue ? `<div class="picks">${ISSUES.map((t) => `<button type="button" class="pick" data-act="setissue" data-v="${esc(t)}" ${s.issue === t ? 'aria-current="true" disabled' : ''}>${esc(t)}</button>`).join('')}
     <p class="small">The spool stays ${esc(placeText(s.place))}. Claude leaves it out when planning a print until you choose Fixed.</p></div>` : '';
+  const delKey = `<button type="button" class="key stop" data-act="delete" aria-expanded="${!!S.sheet.del}">Delete</button>`;
+  const del = S.sheet.del ? `<div class="picks"><p class="small">For a spool added by mistake. ${esc(s.id)} and its history are removed, and the number goes to the next spool you add.${live ? ' If you used it up, choose Mark empty instead.' : ''}</p>
+    <div class="row"><button type="button" class="key stop" data-act="dodelete">Delete ${esc(s.id)}</button><button type="button" class="key" data-act="delete">Keep it</button></div></div>` : '';
   return `<div class="scrim" data-act="closesheet"></div><section class="sheet" role="dialog" aria-label="${esc(s.id)}">
     <div class="row nowrap">${sw(f?.values, 34)}<span class="sm"><b class="big">${esc(colourName(f))}</b><span class="small">${esc(filamentLine(f))} · ${esc(f?.diameter || 1.75)} mm</span></span><span class="sp"></span><button type="button" class="key sq" data-act="closesheet" aria-label="Close">×</button></div>
     <dl class="readout"><dt>Spool</dt><dd class="mono b">${esc(s.id)}</dd><dt>Place</dt><dd>${esc(placeText(s.place))}</dd>${s.issue ? `<dt>Issue</dt><dd>${issueTag(s.issue)}</dd>` : ''}<dt>Left</dt><dd>${leftBar(s)}<span class="mono">${grams(s.left?.grams)} · ${esc(s.left?.from || '')}</span></dd><dt>Opened</dt><dd class="mono">${esc(s.opened || '—')}</dd></dl>
@@ -295,9 +298,10 @@ function sheetView() {
       <button type="button" class="key ${S.sheet.issue ? 'on' : ''}" data-act="issue">${s.issue ? 'Change issue' : 'Issue'}</button>
       ${s.issue ? '<button type="button" class="key" data-act="fixed">Fixed</button>' : ''}
       <button type="button" class="key" data-act="empty">Mark empty</button>
+      ${delKey}
     </div>${s.opened ? '<p class="small">Already open, so Opened isn\'t offered.</p>' : ''}
-    ${wide.matches ? `<form id="leftForm" class="row"><label class="small" for="leftIn">Left, weighed or guessed</label><input id="leftIn" class="mini mono" name="g" inputmode="numeric" placeholder="${esc(s.left?.grams ?? '')}"><select class="mini" name="from"><option>Used</option><option>Guess</option></select><button class="key" type="submit">Set</button></form>` : ''}` : '<p class="small">Empty. Kept for its history.</p>'}
-    ${move}${issues}</section>`;
+    ${wide.matches ? `<form id="leftForm" class="row"><label class="small" for="leftIn">Left, weighed or guessed</label><input id="leftIn" class="mini mono" name="g" inputmode="numeric" placeholder="${esc(s.left?.grams ?? '')}"><select class="mini" name="from"><option>Used</option><option>Guess</option></select><button class="key" type="submit">Set</button></form>` : ''}` : `<p class="small">Empty. Kept for its history.</p><div class="row">${delKey}</div>`}
+    ${move}${issues}${del}</section>`;
 }
 
 // ---------- Add spools (FM-S09, FM-R10) ----------
@@ -500,8 +504,10 @@ document.addEventListener('click', async (e) => {
     case 'loadpick': { const s = getSpool(S.rec, v); const p = S.sheet.load; S.sheet = null;
       await commit(moveSpool(S.rec, s.id, p, today()), `${name(s)} moved to ${placeText(p)}`); return; }
     case 'closesheet': S.sheet = null; break;
-    case 'move': S.sheet.move = !S.sheet.move; S.sheet.issue = false; break;
-    case 'issue': S.sheet.issue = !S.sheet.issue; S.sheet.move = false; break;
+    case 'move': S.sheet.move = !S.sheet.move; S.sheet.issue = S.sheet.del = false; break;
+    case 'issue': S.sheet.issue = !S.sheet.issue; S.sheet.move = S.sheet.del = false; break;
+    case 'delete': S.sheet.del = !S.sheet.del; S.sheet.move = S.sheet.issue = false; break;
+    case 'dodelete': { const s = getSpool(S.rec, S.sheet.id); S.sheet = null; await commit(deleteSpool(S.rec, s.id, today()), `${name(s)} deleted`); return; }
     case 'setissue': case 'fixed': { const s = getSpool(S.rec, S.sheet.id); const to = act === 'fixed' ? null : v; S.sheet.issue = false;
       await commit(setIssue(S.rec, s.id, to, today()), `${name(s)} ${to ? `issue: ${to}` : 'fixed'}`); return; }
     case 'opened': { const s = getSpool(S.rec, S.sheet.id); await commit(markOpened(S.rec, s.id, today()), `${name(s)} opened`); return; }
@@ -521,15 +527,15 @@ document.addEventListener('click', async (e) => {
     case 'addcolour': S.add.colour = v; break;
     case 'addother': S.add.other = !!v; break;
     case 'doadd': { const f = addFilament(); const n = Math.max(1, parseInt(S.add.count, 10) || 1);
-      const r = addSpools(S.rec, { filament: f, count: n, net: parseInt(S.add.net, 10) || 1000, place: S.add.place, issue: S.add.issue, date: today() });
+      const r = addSpools(S.rec, { filament: f, count: n, net: parseInt(S.add.net, 10) || 1000, place: S.add.place, issue: S.add.issue, hold: heldIds(S.proposals), date: today() });
       if (await commit(r.rec, `Add ${plural(n, 'spool')}: ${f.colour || 'No colour'} ${f.line}`)) { S.view = 'shelf'; S.add.issue = ''; S.open = findOpen(r.ids[0]); render(); } return; }
     case 'tick': S.ticks.t[+v] = b.checked; break;
     case 'later': S.review += 1; S.ticks = null; break;
     case 'accept': case 'decline': {
       const ws = waiting(); const p = ws[Math.min(S.review, ws.length - 1)];
       let out;
-      try { out = act === 'accept' ? applyProposal(S.rec, p, S.ticks.t, today()) : { rec: S.rec, proposal: declineProposal(p, today()) }; }
-      catch (err) { S.problem = { kind: 'other', text: err.message === 'Already added' ? `Order ${p.source.number} is already on the shelf, so it wasn't added again. Decline this proposal to clear it.` : err.message }; render(); return; }
+      try { out = act === 'accept' ? applyProposal(S.rec, p, S.ticks.t, today(), heldIds(S.proposals)) : { rec: S.rec, proposal: declineProposal(p, today()) }; }
+      catch (err) { S.problem = { kind: 'other', text: err.message === 'Already added' ? `Order ${p.source.number} is already on the shelf, so it wasn't added again. Decline this proposal to clear it.` : /^No spool /.test(err.message) ? `${err.message.slice(9)} isn't in your record any more. Untick its line, then accept the rest.` : err.message }; render(); return; }
       const { path, ...file } = out.proposal;
       const msg = `Review: ${p.source?.number ? `order ${p.source.number}` : p.id} ${file.status.toLowerCase()}`;
       if (await commit(out.rec, msg, [{ path: p.path, json: file }], false)) { S.proposals = S.proposals.map((x) => (x.path === p.path ? { ...file, path: p.path } : x)); S.ticks = null; render(); }

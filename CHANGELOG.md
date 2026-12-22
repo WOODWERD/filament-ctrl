@@ -2,6 +2,11 @@
 
 What changed in each version of Filament Ctrl, newest first. Versions are x-numbers while Filament Ctrl is a public beta.
 
+## x0.0.6 — 2026-12-22
+
+- **Delete a spool** added by mistake, on a computer or a phone. It asks first, then removes the spool and its history. Mark empty stays for a spool you've used up.
+- **Its number is free again.** The next spool added takes the lowest number a deleted spool gave back, unless something waiting in Review still names it.
+
 ## x0.0.5 — 2026-12-22
 
 - **Issue.** Mark a spool that needs attention: Needs respooling, Needs drying, Damaged or Other issue. It works on a sealed or an open spool, on a computer or a phone, and when adding spools. Choose Fixed when it's sorted.

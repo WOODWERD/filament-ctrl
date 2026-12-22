@@ -30,8 +30,8 @@ Both live in the person's private data repo. Filament Ctrl writes `filament-ctrl
 - `place.kind` is `Sealed`, `Open`, `AMS` (with `unit` and `slot`, 1 to 4), `External`, or `Empty`.
 - `issue` is what's wrong with the spool in a few plain words, such as `Needs respooling`, `Needs drying` or `Damaged`, or `null`. It sits beside `place`, so a sealed or an open spool can have one. Spools added before x0.0.5 don't carry the field, which means none. Planning leaves out a spool with an issue.
 - `left.from` is `AMS`, `New`, `Used` or `Guess` (the Left term).
-- Spool IDs are `FM-` and three digits or more, given by Filament Ctrl from `meta.nextSpool`, never by the skill.
-- An Empty spool stays, for its history, and drops out of the counts (FM-R06).
+- Spool IDs are `FM-` and three digits or more, given by Filament Ctrl, never by the skill. A new spool takes the lowest number a deleted spool gave back, otherwise `meta.nextSpool`. A number that a waiting proposal names isn't reused until that proposal is reviewed.
+- An Empty spool stays, for its history, and drops out of the counts (FM-R06). A deleted spool is gone from the record, and so is its filament if it was the last spool of it. Only the person deletes, in the app; there is no proposal change for it.
 
 ## `proposals/<id>.json`
 

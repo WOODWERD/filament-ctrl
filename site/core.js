@@ -73,17 +73,28 @@ export const placeText = (p) => (p.kind === 'AMS' ? `AMS ${p.unit} slot ${p.slot
 // An issue is a few plain words, or null for none.
 export const cleanIssue = (x) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 60) : null);
 
+// Numbers a deleted spool gave back, lowest first. `hold` is IDs that can't be given out yet: a waiting proposal still names them.
+function freeIds(rec, hold = []) {
+  const used = new Set([...rec.spools.map((s) => s.id), ...hold]);
+  const out = [];
+  for (let n = 1; n < rec.meta.nextSpool; n++) if (!used.has(spoolId(n))) out.push(spoolId(n));
+  return out;
+}
+// The spools that waiting proposals name, so a reused number can't take a change meant for the spool that had it before.
+export const heldIds = (proposals = []) => proposals.filter((p) => p.status === 'Waiting').flatMap((p) => (p.changes || []).map((c) => c.spool).filter(Boolean));
+
 const note = (s, date, what) => s.history.push({ date, what });
 
-// FM-R10, FM-R16: one spool per unit. Returns the new record and the IDs given.
-export function addSpools(rec, { filament, count = 1, net = 1000, place = 'Sealed', order = null, issue = null, date = isoToday() }) {
+// FM-R10, FM-R16: one spool per unit. Returns the new record and the IDs given: deleted spools' numbers first, then new ones.
+export function addSpools(rec, { filament, count = 1, net = 1000, place = 'Sealed', order = null, issue = null, hold = [], date = isoToday() }) {
   const next = clone(rec);
   const fid = ensureFilament(next, filament);
   const p = cleanPlace(place);
   const n = Math.max(1, Math.min(99, parseInt(count, 10) || 1));
   const ids = [];
+  const free = freeIds(next, hold);
   for (let i = 0; i < n; i++) {
-    const id = spoolId(next.meta.nextSpool++);
+    const id = free.shift() || spoolId(next.meta.nextSpool++);
     const o = order ? { seller: order.seller ?? null, number: order.number ?? null, date: order.date ?? null } : null;
     const s = { id, filament: fid, net: Number(net) || null, left: { grams: Number(net) || null, from: 'New', at: date },
       place: { kind: 'Sealed' }, opened: null, order: o, tag: null, issue: cleanIssue(issue), history: [] };
@@ -121,6 +132,18 @@ export function markEmpty(rec, id, date = isoToday()) {
   s.issue = null;
   s.left = { grams: 0, from: s.left?.from === 'AMS' ? 'AMS' : 'Used', at: date };
   note(s, date, 'Empty');
+  next.meta.updated = date;
+  return next;
+}
+
+// Delete is for a spool added by mistake: it goes with its history, and its number is free for the next spool added.
+// A filament with no spools left goes too, so a wrong one isn't offered again.
+export function deleteSpool(rec, id, date = isoToday()) {
+  const next = clone(rec);
+  const s = getSpool(next, id);
+  if (!s) throw new Error(`No spool ${id}`);
+  next.spools = next.spools.filter((x) => x !== s);
+  if (!next.spools.some((x) => x.filament === s.filament)) next.filaments = next.filaments.filter((f) => f.id !== s.filament);
   next.meta.updated = date;
   return next;
 }
@@ -232,7 +255,7 @@ export function orderKnown(rec, proposals, seller, number) {
 }
 
 // Accept the ticked changes. Returns the new record and the proposal with its status and the spools it added.
-export function applyProposal(rec, p, ticks = defaultTicks(p), date = isoToday()) {
+export function applyProposal(rec, p, ticks = defaultTicks(p), date = isoToday(), hold = heldIds([p])) {
   if (!proposalReadable(p)) throw new Error('Needs a newer Filament Ctrl');
   // FM-R14 in the app too: an order already on a spool is never added twice (FM-A08 found a double Accept).
   if (p.source?.kind === 'Order' && p.source.number && rec.spools.some((s) => s.order?.number === String(p.source.number) && s.order?.seller === (p.source.seller ?? null))) throw new Error('Already added');
@@ -244,7 +267,7 @@ export function applyProposal(rec, p, ticks = defaultTicks(p), date = isoToday()
     taken++;
     if (c.type === 'newSpools') {
       const order = p.source?.kind === 'Order' ? p.source : null;
-      const r = addSpools(next, { filament: c.filament, count: c.count, net: c.net, place: c.place || 'Sealed', order, issue: c.issue, date });
+      const r = addSpools(next, { filament: c.filament, count: c.count, net: c.net, place: c.place || 'Sealed', order, issue: c.issue, hold, date });
       next = r.rec;
       added[c.ref || `c${i + 1}`] = r.ids;
     } else if (c.type === 'spoolOpened') next = markOpened(next, c.spool, c.date || date);
