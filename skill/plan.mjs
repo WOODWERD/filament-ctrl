@@ -67,19 +67,22 @@ const loaded = (s) => s.place.kind === 'AMS' || s.place.kind === 'External';
 const tierOf = (s) => (loaded(s) ? 0 : s.place.kind === 'Open' ? 1 : 2);
 
 // FM-R31: loaded first, then open, then sealed; within each, the least left that still covers the job plus 10%.
-export function planJob(needs, record, catalog = null, today = isoToday()) {
+// A spool with an issue isn't ready to print, so it is left out and named. After the print it counts again (ran),
+// since the issue may have been noted because of that print.
+export function planJob(needs, record, catalog = null, today = isoToday(), ran = false) {
   const used = new Set();
   return needs.map((need) => {
     const want = need.grams * (1 + MARGIN);
-    const cands = record.spools.filter((s) => live(s) && !used.has(s.id)).map((s) => ({ s, f: getFilament(record, s.filament) }))
+    const all = record.spools.filter((s) => live(s) && !used.has(s.id)).map((s) => ({ s, f: getFilament(record, s.filament) }))
       .filter(({ f }) => f && sameType(f, need, catalog) && (!need.colour || f.values?.some((v) => near(v, need.colour))));
+    const cands = ran ? all : all.filter(({ s }) => !s.issue);
     const covers = cands.filter(({ s }) => (s.left?.grams ?? 0) >= want).sort((a, b) => tierOf(a.s) - tierOf(b.s) || (a.s.left.grams - b.s.left.grams));
     const pick = covers[0] || null;
     if (pick) used.add(pick.s.id);
     const freeSlot = !pick || loaded(pick.s) ? null : firstFreeSlot(record);
     const opened = pick?.s.opened ? (Date.parse(today) - Date.parse(pick.s.opened)) / 864e5 : 0;
     return {
-      need, spool: pick?.s || null, filament: pick?.f || cands[0]?.f || null,
+      need, withIssue: ran ? [] : all.filter(({ s }) => s.issue).map(({ s }) => s), spool: pick?.s || null, filament: pick?.f || cands[0]?.f || all[0]?.f || null,
       action: !pick ? (cands.length ? 'short' : 'none') : loaded(pick.s) ? 'keep' : freeSlot ? 'load' : 'swap',
       slot: freeSlot, partial: !pick && cands.length ? cands.sort((a, b) => (b.s.left?.grams ?? 0) - (a.s.left?.grams ?? 0))[0].s : null,
       shortLoaded: pick && !loaded(pick.s) ? cands.find(({ s }) => loaded(s) && (s.left?.grams ?? 0) < want)?.s || null : null,
@@ -104,7 +107,9 @@ export function planText(rows) {
     else if (r.action === 'swap' && r.shortLoaded) lines.push(`${desc(r.filament, r.need)}: ${placeText(r.shortLoaded.place)} has ${r.shortLoaded.id} with only ${g(r.shortLoaded.left?.grams ?? 0)}, which won't cover it. Swap in ${s.id} (${s.place.kind.toLowerCase()}, ${g(s.left.grams)}).`);
     else if (r.action === 'swap' && !r.shortLoaded) lines.push(`${desc(r.filament, r.need)}: ${s.id} (${s.place.kind.toLowerCase()}, ${g(s.left.grams)}) covers it, but every slot is full, so it means swapping one out.`);
     else if (r.action === 'short') lines.push(`${desc(r.filament, r.need)}: nothing on record covers ${g(r.need.grams * (1 + MARGIN))}. The most on one spool is ${r.partial.id} with ${g(r.partial.left?.grams ?? 0)}. You'd need more ${desc(r.filament, r.need)}.`);
+    else if (r.withIssue.length) lines.push(`${desc(r.filament, r.need)}: none is ready to print.`);
     else lines.push(`${desc(r.filament, r.need)}: there's none on the shelf. You'd need to buy some ${desc(null, r.need)}.`);
+    for (const x of r.withIssue) lines.push(`  Left out ${x.id} (${placeText(x.place)}, ${g(x.left?.grams ?? 0)}): ${x.issue}.`);
     if (r.dry) lines.push(`  ${s.id} has been open since ${s.opened}; ${r.need.type || r.filament.material} wants drying first.`);
   }
   lines.push('Grams are what\'s on record. After the print, say it ran and I\'ll propose taking the grams off the spools used.');
@@ -131,7 +136,7 @@ async function main() {
   if (!needs.length) { console.log('No filament amounts found in the job.'); return; }
   const record = await readJson(a.record);
   const catalog = a.catalog ? await readJson(a.catalog).catch(() => null) : null;
-  const rows = planJob(needs, record, catalog);
+  const rows = planJob(needs, record, catalog, isoToday(), !!a.ran);
   if (!a.ran) { console.log(planText(rows)); return; }
   if (!a.data) { console.log('Say where the data repo is with --data.'); return; }
   const p = usedProposal(rows, a.job.split('/').pop());

@@ -1,7 +1,7 @@
 // Filament Ctrl core tests, by FM ID. Made-up data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyRecord, addSpools, markOpened, markEmpty, moveSpool, setLeft, getSpool, getFilament, inPlace, filamentCounts,
+import { emptyRecord, addSpools, markOpened, setIssue, markEmpty, moveSpool, setLeft, getSpool, getFilament, inPlace, filamentCounts,
   shelfCounts, shelf, defaultTicks, applyProposal, declineProposal, orderKnown, keepListed, spoolId } from '../site/core.js';
 
 const DAY = '2026-11-06';
@@ -114,7 +114,7 @@ test('FM-U07 the shelf groups filaments by material and counts sealed, open and 
   assert.deepEqual(groups.map((g) => g.material), ['PETG', 'PLA']);
   const black = groups[1].rows[0];
   assert.deepEqual({ sealed: black.sealed, open: black.open, inPrinter: black.inPrinter, grams: black.grams }, { sealed: 2, open: 1, inPrinter: 1, grams: 3000 });
-  assert.deepEqual(shelfCounts(rec), { spools: 4, sealed: 3, open: 1, inPrinter: 1, low: 0 });
+  assert.deepEqual(shelfCounts(rec), { spools: 4, sealed: 3, open: 1, inPrinter: 1, low: 0, issue: 0 });
 });
 
 test('a known filament is reused, not doubled, when more of it arrives', () => {
@@ -140,4 +140,31 @@ test('FM-R62 a rebuilt catalog keeps a line and colour a live spool still uses, 
 test('FM-R14, FM-A08 the same order accepted twice adds its spools once', () => {
   const { rec } = applyProposal(emptyRecord(), ORDER, defaultTicks(ORDER), DAY);
   assert.throws(() => applyProposal(rec, ORDER, defaultTicks(ORDER), DAY), /Already added/);
+});
+
+test('an issue sits beside sealed or open, counts and filters, and Fixed clears it', () => {
+  let rec = addSpools(emptyRecord(), { filament: BLACK, count: 2, date: DAY }).rec;
+  rec = addSpools(rec, { filament: WHITE, count: 1, date: DAY }).rec;
+  rec = setIssue(rec, 'FM-001', 'Needs respooling', DAY);
+  rec = setIssue(markOpened(rec, 'FM-003', DAY), 'FM-003', 'Needs drying', DAY);
+  assert.equal(getSpool(rec, 'FM-001').place.kind, 'Sealed');
+  assert.equal(getSpool(rec, 'FM-003').place.kind, 'Open');
+  const c = shelfCounts(rec);
+  assert.deepEqual([c.spools, c.sealed, c.open, c.issue], [3, 2, 1, 2]);
+  assert.equal(shelf(setIssue(rec, 'FM-003', null, DAY), 'issue').length, 1);
+  rec = setIssue(rec, 'FM-001', null, DAY);
+  assert.equal(getSpool(rec, 'FM-001').issue, null);
+  assert.deepEqual(getSpool(rec, 'FM-001').history.map((h) => h.what), ['Added', 'Issue: Needs respooling', 'Fixed: Needs respooling']);
+  assert.equal(getSpool(markEmpty(rec, 'FM-003', DAY), 'FM-003').issue, null, 'an empty spool has no issue');
+});
+
+test('issues arrive through a proposal, on new spools or ones already there; spools from before x0.0.5 have none', () => {
+  const rec = addSpools(emptyRecord(), { filament: BLACK, count: 1, date: DAY }).rec;
+  delete rec.spools[0].issue;
+  assert.equal(shelfCounts(rec).issue, 0);
+  const p = { format: 1, id: 'x', source: { kind: 'Shelf' }, status: 'Waiting', changes: [
+    { type: 'spoolIssue', spool: 'FM-001', issue: 'Needs respooling', sure: 'Sure' },
+    { type: 'newSpools', ref: 'n1', count: 1, net: 1000, place: 'Open', issue: 'Damaged', filament: WHITE, sure: 'Sure' }] };
+  const out = applyProposal(rec, p, undefined, DAY).rec;
+  assert.deepEqual(out.spools.map((s) => [s.place.kind, s.issue]), [['Sealed', 'Needs respooling'], ['Open', 'Damaged']]);
 });

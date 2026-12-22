@@ -44,7 +44,7 @@ Never open, print or copy anything else from `BambuStudio.conf`, and never run a
 
 1. Get the job: a `.3mf` sliced in Bambu Studio, or its `.gcode`. An unsliced `.3mf` has no grams; ask the person to slice it first. With only words, match on material and colour, and say the grams are unknown.
 2. `node plan.mjs --job <file> --record <clone>/filament-ctrl.json --catalog <clone>/catalog.json` (add `--plate <n>` for one plate).
-3. Give its answer in your own plain words: which slot or spool for each filament, what to load or swap, what wants drying, and what to buy if nothing covers it. Never edit the job file, never say how to slice it, and never order anything (FM-R33).
+3. Give its answer in your own plain words: which slot or spool for each filament, what to load or swap, what wants drying, any spool left out because it has an issue (such as Needs respooling), and what to buy if nothing covers it. Never edit the job file, never say how to slice it, and never order anything (FM-R33).
 
 ## After a print
 

@@ -2,6 +2,12 @@
 
 What changed in each version of Filament Ctrl, newest first. Versions are x-numbers while Filament Ctrl is a public beta.
 
+## x0.0.5 — 2026-12-22
+
+- **Issue.** Mark a spool that needs attention: Needs respooling, Needs drying, Damaged or Other issue. It works on a sealed or an open spool, on a computer or a phone, and when adding spools. Choose Fixed when it's sorted.
+- **On the shelf.** Issue has its own count beside Low; choose it to see only those filaments. The spool still counts as sealed or open, with its grams.
+- **Planning a print** leaves out a spool with an issue, and says which and why.
+
 ## x0.0.4 — 2026-11-23
 
 - **Data repo.** Choose the Repo light at the top, or Data repo at the foot, to see your connection: the repo, that it's private, when it was last read and saved, and what this device can do. From there you can read again, paste a new token when the old one runs out, or disconnect. Works the same way as Tool Ctrl.

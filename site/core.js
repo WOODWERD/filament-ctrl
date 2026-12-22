@@ -6,6 +6,8 @@ export const LOW_SHARE = 0.25; // FM-R07, Q10
 export const PLACES = ['Sealed', 'Open', 'AMS', 'External', 'Empty'];
 export const SLOTS = 4; // FM-R27: four slots a unit
 export const LEFT_FROM = ['AMS', 'New', 'Used', 'Guess'];
+// What can be wrong with a spool. It sits beside the place, so a sealed or an open spool can have one.
+export const ISSUES = ['Needs respooling', 'Needs drying', 'Damaged', 'Other issue'];
 export const SURE = ['Sure', 'Likely', 'Guess'];
 
 const clone = (x) => structuredClone(x);
@@ -68,10 +70,13 @@ const samePlace = (a, b) => a.kind === b.kind && (a.kind !== 'AMS' || (a.unit ==
 const holds = (p) => p.kind === 'AMS' || p.kind === 'External';
 export const placeText = (p) => (p.kind === 'AMS' ? `AMS ${p.unit} slot ${p.slot}` : p.kind === 'External' ? 'External holder' : p.kind);
 
+// An issue is a few plain words, or null for none.
+export const cleanIssue = (x) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, 60) : null);
+
 const note = (s, date, what) => s.history.push({ date, what });
 
 // FM-R10, FM-R16: one spool per unit. Returns the new record and the IDs given.
-export function addSpools(rec, { filament, count = 1, net = 1000, place = 'Sealed', order = null, date = isoToday() }) {
+export function addSpools(rec, { filament, count = 1, net = 1000, place = 'Sealed', order = null, issue = null, date = isoToday() }) {
   const next = clone(rec);
   const fid = ensureFilament(next, filament);
   const p = cleanPlace(place);
@@ -81,8 +86,9 @@ export function addSpools(rec, { filament, count = 1, net = 1000, place = 'Seale
     const id = spoolId(next.meta.nextSpool++);
     const o = order ? { seller: order.seller ?? null, number: order.number ?? null, date: order.date ?? null } : null;
     const s = { id, filament: fid, net: Number(net) || null, left: { grams: Number(net) || null, from: 'New', at: date },
-      place: { kind: 'Sealed' }, opened: null, order: o, tag: null, history: [] };
+      place: { kind: 'Sealed' }, opened: null, order: o, tag: null, issue: cleanIssue(issue), history: [] };
     note(s, date, o?.number ? `Added from order ${o.number}` : 'Added');
+    if (s.issue) note(s, date, `Issue: ${s.issue}`);
     next.spools.push(s);
     ids.push(id);
   }
@@ -112,8 +118,22 @@ export function markEmpty(rec, id, date = isoToday()) {
   const s = getSpool(next, id);
   if (!s) throw new Error(`No spool ${id}`);
   s.place = { kind: 'Empty' };
+  s.issue = null;
   s.left = { grams: 0, from: s.left?.from === 'AMS' ? 'AMS' : 'Used', at: date };
   note(s, date, 'Empty');
+  next.meta.updated = date;
+  return next;
+}
+
+// An issue leaves the place, Left and the counts as they are: the filament is still there, but it isn't ready to print.
+export function setIssue(rec, id, issue, date = isoToday()) {
+  const next = clone(rec);
+  const s = getSpool(next, id);
+  if (!s) throw new Error(`No spool ${id}`);
+  const to = cleanIssue(issue), was = s.issue ?? null;
+  if (to === was) return next;
+  s.issue = to;
+  note(s, date, to ? `Issue: ${to}` : `Fixed: ${was}`);
   next.meta.updated = date;
   return next;
 }
@@ -157,7 +177,7 @@ export function filamentCounts(rec, fid) {
   const full = Math.max(0, ...ss.map((s) => s.net || 0));
   const openLeft = open.reduce((n, s) => n + (s.left?.grams || 0), 0);
   const low = ss.length > 0 && sealed === 0 && full > 0 && openLeft < full * LOW_SHARE;
-  return { sealed, open: open.length, inPrinter: open.filter((s) => holds(s.place)).length, grams, low };
+  return { sealed, open: open.length, inPrinter: open.filter((s) => holds(s.place)).length, issue: ss.filter((s) => s.issue).length, grams, low };
 }
 
 // FM-U07, Counts that filter: the numbers above the shelf.
@@ -170,6 +190,7 @@ export function shelfCounts(rec) {
     open: live_.filter((s) => s.place.kind !== 'Sealed').length,
     inPrinter: live_.filter((s) => holds(s.place)).length,
     low: lows.length,
+    issue: live_.filter((s) => s.issue).length,
   };
 }
 
@@ -179,6 +200,7 @@ export const SHELF_FILTERS = {
   open: (c) => c.open > 0,
   inPrinter: (c) => c.inPrinter > 0,
   low: (c) => c.low,
+  issue: (c) => c.issue > 0,
 };
 // The shelf: filaments with any live spool, grouped by material, each with its counts.
 export function shelf(rec, filter = 'all') {
@@ -222,12 +244,13 @@ export function applyProposal(rec, p, ticks = defaultTicks(p), date = isoToday()
     taken++;
     if (c.type === 'newSpools') {
       const order = p.source?.kind === 'Order' ? p.source : null;
-      const r = addSpools(next, { filament: c.filament, count: c.count, net: c.net, place: c.place || 'Sealed', order, date });
+      const r = addSpools(next, { filament: c.filament, count: c.count, net: c.net, place: c.place || 'Sealed', order, issue: c.issue, date });
       next = r.rec;
       added[c.ref || `c${i + 1}`] = r.ids;
     } else if (c.type === 'spoolOpened') next = markOpened(next, c.spool, c.date || date);
     else if (c.type === 'spoolEmpty') next = markEmpty(next, c.spool, date);
     else if (c.type === 'spoolMoved') next = moveSpool(next, c.spool, c.to, date);
+    else if (c.type === 'spoolIssue') next = setIssue(next, c.spool, c.issue, date);
     else if (c.type === 'spoolUsed') { const s = getSpool(next, c.spool); if (s) next = setLeft(next, c.spool, (s.left?.grams || 0) - (Number(c.grams) || 0), 'Used', date); }
     else throw new Error(`Unknown change: ${c.type}`);
   });

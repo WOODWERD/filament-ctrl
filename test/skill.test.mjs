@@ -6,7 +6,7 @@ import { proposalFor, matchLine } from '../skill/order.mjs';
 import { amsEntry, slotsFrom, proposalFromStudio } from '../skill/studio-ams.mjs';
 import { unzipOne, needsFromSliceInfo, needsFromGcode, planJob, planText, usedProposal } from '../skill/plan.mjs';
 import { orderKnown as skillKnown } from '../skill/common.mjs';
-import { emptyRecord, addSpools, moveSpool, markOpened, setLeft, applyProposal, defaultTicks, getSpool, orderKnown as appKnown } from '../site/core.js';
+import { emptyRecord, addSpools, moveSpool, markOpened, setIssue, setLeft, applyProposal, defaultTicks, getSpool, orderKnown as appKnown } from '../site/core.js';
 
 const DAY = '2026-11-06';
 const CAT = { lines: [
@@ -177,4 +177,14 @@ test('FM-R28, FM-A08 F1 with no open spool, a sealed one of a single colour is o
   assert.match(p.skipped.find((x) => /slot 2/i.test(x.textRead)).why, /Lake Blue, White/);
   assert.match(p.skipped.find((x) => /slot 4/i.test(x.textRead)).why, /No .* on record/);
   assert.deepEqual(defaultTicks(p), [false, false], 'FM-U10 Guesses are left unticked');
+});
+
+test('planning leaves out a spool with an issue and says why; after the print it counts again', () => {
+  const rec = setIssue(shelfWithSlot2(400), 'FM-001', 'Needs respooling', DAY);
+  const rows = planJob(NEED, rec, CAT, DAY);
+  assert.equal(rows[0].spool.id, 'FM-002');
+  assert.match(planText(rows), /Left out FM-001 \(AMS 1 slot 2, 400 g\): Needs respooling\./);
+  assert.equal(planJob(NEED, rec, CAT, DAY, true)[0].spool.id, 'FM-001');
+  const only = setIssue(addSpools(emptyRecord(), { filament: BLACK, date: DAY }).rec, 'FM-001', 'Damaged', DAY);
+  assert.match(planText(planJob(NEED, only, CAT, DAY)), /none is ready to print/);
 });

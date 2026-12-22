@@ -1,6 +1,6 @@
 // Filament Ctrl: the screens (FM-S01 to FM-S13, FM-U01 to FM-U16). Plain DOM, one delegated click handler, as Photo Ctrl.
-import { emptyRecord, addSpools, markOpened, markEmpty, moveSpool, setLeft, getSpool, getFilament, inPlace, filamentCounts,
-  shelfCounts, shelf, defaultTicks, applyProposal, declineProposal, placeText, SLOTS, isoToday } from './core.js';
+import { emptyRecord, addSpools, markOpened, markEmpty, moveSpool, setLeft, setIssue, getSpool, getFilament, inPlace, filamentCounts,
+  shelfCounts, shelf, defaultTicks, applyProposal, declineProposal, placeText, SLOTS, ISSUES, isoToday } from './core.js';
 import { client, standin, standinAllowed } from './github.js';
 import * as db from './store.js';
 import { STATEMENT, CHOOSE, GUIDES } from './guides.js';
@@ -15,7 +15,7 @@ const S = {
   rec: null, catalog: null, proposals: [], snapshot: null,
   filter: 'all', q: '', open: null, sheet: null, undo: null, saving: false, notice: null,
   mq: '', mfilter: 'all', line: null, chooseOpen: false, ask: {}, review: 0, ticks: null,
-  add: { material: 'PLA', line: null, colour: null, count: 1, net: 1000, place: 'Sealed', other: false, o: {} },
+  add: { material: 'PLA', line: null, colour: null, count: 1, net: 1000, place: 'Sealed', issue: '', other: false, o: {} },
   connectMsg: null, busy: false, focus: null,
 };
 
@@ -80,6 +80,7 @@ function leftBar(s) {
   return `<span class="track" aria-hidden="true"><i style="width:${pct}%"></i></span>`;
 }
 const low = () => '<span class="lowtag"><i></i>Low</span>'; // FM-U06: the word, with an attention dot
+const issueTag = (t) => `<span class="lowtag"><i></i>${esc(t)}</span>`; // the word, with the same attention dot
 const tier = (n, title, desc, state, stateCls, body, cls = '') => `<section class="tier ${cls}"><div class="tier-h">${n ? `<span class="n">${n}</span>` : ''}<h2>${esc(title)}</h2><span class="tier-d">${desc}</span>${state ? `<span class="tier-s ${stateCls}">${esc(state)}</span>` : ''}</div><div class="pad">${body}</div></section>`;
 const waiting = () => S.proposals.filter((p) => p.status === 'Waiting');
 
@@ -212,7 +213,7 @@ function slotCard(place) {
     <span class="spread"><span class="mono b">SLOT ${place.slot}</span><span class="mono small">${esc(s.id)}</span></span>
     <span class="row nowrap">${sw(f?.values, 34)}<span class="sm"><b>${esc(colourName(f))}</b><span class="small">${esc(filamentLine(f))}</span></span></span>
     ${leftBar(s)}
-    <span class="spread small"><span class="mono ink">${grams(s.left?.grams)}</span><span>${isLow ? low() : esc(s.left?.from || '')}</span></span></button>`;
+    <span class="spread small"><span class="mono ink">${grams(s.left?.grams)}</span><span>${s.issue ? issueTag('Issue') : isLow ? low() : esc(s.left?.from || '')}</span></span></button>`;
 }
 function printerDetails() { // FM-R66: what printer fit is checked against
   const p = S.rec.printer || {};
@@ -235,13 +236,13 @@ function shelfView() {
   const q = S.q.trim().toLowerCase();
   const groups = shelf(S.rec, S.filter).map((g) => ({ ...g, rows: g.rows.filter((r) => !q || [r.filament.colour, r.filament.line, r.filament.brand, r.filament.material].join(' ').toLowerCase().includes(q)) })).filter((g) => g.rows.length);
   const shown = groups.reduce((n, g) => n + g.rows.length, 0);
-  const counts = [['all', 'Spools', c.spools], ['sealed', 'Sealed', c.sealed], ['open', 'Open', c.open], ['inPrinter', 'In printer', c.inPrinter], ['low', 'Low', c.low]];
-  const list = `<div class="counts">${counts.map(([k, t, n]) => `<button type="button" class="countb" data-act="filter" data-v="${k}" aria-pressed="${S.filter === k}"><b class="mono">${n}</b><span>${t}</span></button>`).join('')}</div>
+  const counts = [['all', 'Spools', c.spools], ['sealed', 'Sealed', c.sealed], ['open', 'Open', c.open], ['inPrinter', 'In printer', c.inPrinter], ['low', 'Low', c.low], ['issue', 'Issue', c.issue]];
+  const list = `<div class="counts six">${counts.map(([k, t, n]) => `<button type="button" class="countb" data-act="filter" data-v="${k}" aria-pressed="${S.filter === k}"><b class="mono">${n}</b><span>${t}</span></button>`).join('')}</div>
     <input class="in" id="shelfSearch" type="search" placeholder="Search the shelf" value="${esc(S.q)}" aria-label="Search the shelf">
     <p class="small"><b class="mono ink">${shown}</b> of <b class="mono ink">${S.rec.filaments.filter((f) => { const k = filamentCounts(S.rec, f.id); return k.sealed + k.open; }).length}</b> filaments</p>
     ${groups.length ? groups.map((g) => `<div class="grp"><span>${esc(g.material)}</span><span class="mono">${g.rows.length}</span></div>${g.rows.map((r) => `
       <button type="button" class="drow ${S.open === r.filament.id ? 'on' : ''}" data-act="openf" data-v="${r.filament.id}">
-        ${sw(r.filament.values)}<span class="sm"><b>${esc(colourName(r.filament))}</b><span class="small">${esc(filamentLine(r.filament))}${r.filament.diameter && r.filament.diameter !== 1.75 ? ` · ${r.filament.diameter} mm` : ''}</span><span class="mono small">${r.sealed} sealed · ${r.open} open</span></span>
+        ${sw(r.filament.values)}<span class="sm"><b>${esc(colourName(r.filament))}</b><span class="small">${esc(filamentLine(r.filament))}${r.filament.diameter && r.filament.diameter !== 1.75 ? ` · ${r.filament.diameter} mm` : ''}</span><span class="mono small">${r.sealed} sealed · ${r.open} open${r.issue ? ` · ${plural(r.issue, 'issue')}` : ''}</span></span>
         <span class="mono">${grams(r.grams)}</span>${r.low ? low() : '<span></span>'}</button>`).join('')}`).join('')
       : `<div class="empty">${S.rec.spools.length ? 'Nothing here with this filter or search.' : 'No spools yet. Add spools, or ask Claude to read your orders.'}</div>`}`;
   const detail = S.open ? filamentDetail(S.open) : '';
@@ -255,20 +256,20 @@ function filamentDetail(fid) {
   const ss = S.rec.spools.filter((s) => s.filament === fid).sort((a, b) => (a.place.kind === 'Empty') - (b.place.kind === 'Empty') || a.id.localeCompare(b.id));
   const c = filamentCounts(S.rec, fid);
   return `<section class="tier"><div class="tier-h"><h2>${esc(colourName(f))}</h2><span class="tier-d">${esc(filamentLine(f))} · ${esc(f.diameter || 1.75)} mm${f.lineId ? ` · <span class="mono">${esc(f.lineId)}</span>` : ''}</span>${c.low ? '<span class="tier-s warn">Low</span>' : ''}</div><div class="pad">
-    <div class="row nowrap">${sw(f.values, 34)}<span class="small">${c.sealed} sealed · ${c.open} open · ${grams(c.grams)} in all</span></div>
+    <div class="row nowrap">${sw(f.values, 34)}<span class="small">${c.sealed} sealed · ${c.open} open${c.issue ? ` · ${plural(c.issue, 'issue')}` : ''} · ${grams(c.grams)} in all</span></div>
     <div class="spools">${ss.map((s) => `<button type="button" class="srow2 ${s.place.kind === 'Empty' ? 'gone' : ''}" data-act="sheet" data-v="${s.id}">
-      <span class="mono b">${esc(s.id)}</span><span class="sm"><span>${esc(placeText(s.place))}</span><span class="small">${s.opened ? `Opened ${esc(s.opened)}` : 'Not opened'}${s.order?.number ? ` · order <span class="mono">${esc(s.order.number)}</span>` : ''}</span></span>
+      <span class="mono b">${esc(s.id)}</span><span class="sm"><span>${esc(placeText(s.place))}</span>${s.issue ? issueTag(s.issue) : ''}<span class="small">${s.opened ? `Opened ${esc(s.opened)}` : 'Not opened'}${s.order?.number ? ` · order <span class="mono">${esc(s.order.number)}</span>` : ''}</span></span>
       <span class="leftcol">${leftBar(s)}<span class="mono small">${grams(s.left?.grams)} · ${esc(s.left?.from || '')}</span></span></button>`).join('')}</div>
     <details class="hist"><summary>History</summary><ul>${ss.flatMap((s) => s.history.map((h) => `<li><span class="mono">${esc(h.date)}</span> <span class="mono">${esc(s.id)}</span> ${esc(h.what)}</li>`)).reverse().join('')}</ul></details>
   </div></section>`;
 }
 
-// A spool's quick changes (FM-S10). On a phone, only Opened, Empty and Move to slot (FM-R41).
+// A spool's quick changes (FM-S10). On a phone, only Opened, Empty, Move to slot and Issue (FM-R41).
 function loadSheet(p) { // an empty slot or holder, set by hand (FM-R26)
   const ss = S.rec.spools.filter((s) => s.place.kind === 'Open' || s.place.kind === 'Sealed').sort((a, b) => (a.place.kind === 'Sealed') - (b.place.kind === 'Sealed') || a.id.localeCompare(b.id));
   return `<div class="scrim" data-act="closesheet"></div><section class="sheet" role="dialog" aria-label="Load ${esc(placeText(p))}">
     <div class="row nowrap"><b class="big">Load ${esc(placeText(p))}</b><span class="sp"></span><button type="button" class="key sq" data-act="closesheet" aria-label="Close">×</button></div>
-    ${ss.length ? `<div class="picks">${ss.map((s) => { const f = getFilament(S.rec, s.filament); return `<button type="button" class="pick" data-act="loadpick" data-v="${esc(s.id)}"><span class="mono">${esc(s.id)}</span>${sw(f?.values)}<span class="grow">${esc(colourName(f))} · ${esc(filamentLine(f))}</span><span class="small">${esc(s.place.kind)} · ${grams(s.left?.grams)}</span></button>`; }).join('')}</div>`
+    ${ss.length ? `<div class="picks">${ss.map((s) => { const f = getFilament(S.rec, s.filament); return `<button type="button" class="pick" data-act="loadpick" data-v="${esc(s.id)}"><span class="mono">${esc(s.id)}</span>${sw(f?.values)}<span class="grow">${esc(colourName(f))} · ${esc(filamentLine(f))}</span>${s.issue ? issueTag(s.issue) : ''}<span class="small">${esc(s.place.kind)} · ${grams(s.left?.grams)}</span></button>`; }).join('')}</div>`
       : '<div class="empty">No open or sealed spools to load. Add spools first.</div>'}</section>`;
 }
 function sheetView() {
@@ -283,16 +284,20 @@ function sheetView() {
     return `<button type="button" class="pick" data-act="moveto" data-place='${JSON.stringify(p)}' ${here ? 'aria-current="true" disabled' : ''}><span class="mono">${p.kind === 'AMS' ? `AMS ${p.unit}·${p.slot}` : p.kind === 'External' ? 'EXT' : 'SHELF'}</span>${p.kind === 'Open' ? '<span class="grow">Back on the shelf, open</span>' : o ? `${sw(of?.values)}<span class="grow">${esc(colourName(of))}, ${esc(o.id)}</span>` : `${sw([])}<span class="grow">Empty</span>`}</button>`; }).join('')}
     <p class="small">Moving into a full slot sends that spool back to Open. Undo stays until your next change.</p></div>` : '';
   const live = s.place.kind !== 'Empty';
+  const issues = S.sheet.issue ? `<div class="picks">${ISSUES.map((t) => `<button type="button" class="pick" data-act="setissue" data-v="${esc(t)}" ${s.issue === t ? 'aria-current="true" disabled' : ''}>${esc(t)}</button>`).join('')}
+    <p class="small">The spool stays ${esc(placeText(s.place))}. Claude leaves it out when planning a print until you choose Fixed.</p></div>` : '';
   return `<div class="scrim" data-act="closesheet"></div><section class="sheet" role="dialog" aria-label="${esc(s.id)}">
     <div class="row nowrap">${sw(f?.values, 34)}<span class="sm"><b class="big">${esc(colourName(f))}</b><span class="small">${esc(filamentLine(f))} · ${esc(f?.diameter || 1.75)} mm</span></span><span class="sp"></span><button type="button" class="key sq" data-act="closesheet" aria-label="Close">×</button></div>
-    <dl class="readout"><dt>Spool</dt><dd class="mono b">${esc(s.id)}</dd><dt>Place</dt><dd>${esc(placeText(s.place))}</dd><dt>Left</dt><dd>${leftBar(s)}<span class="mono">${grams(s.left?.grams)} · ${esc(s.left?.from || '')}</span></dd><dt>Opened</dt><dd class="mono">${esc(s.opened || '—')}</dd></dl>
+    <dl class="readout"><dt>Spool</dt><dd class="mono b">${esc(s.id)}</dd><dt>Place</dt><dd>${esc(placeText(s.place))}</dd>${s.issue ? `<dt>Issue</dt><dd>${issueTag(s.issue)}</dd>` : ''}<dt>Left</dt><dd>${leftBar(s)}<span class="mono">${grams(s.left?.grams)} · ${esc(s.left?.from || '')}</span></dd><dt>Opened</dt><dd class="mono">${esc(s.opened || '—')}</dd></dl>
     ${live ? `<div class="row">
       ${s.opened ? '' : '<button type="button" class="key" data-act="opened">Opened</button>'}
       <button type="button" class="key ${S.sheet.move ? 'on' : ''}" data-act="move">Move to slot</button>
+      <button type="button" class="key ${S.sheet.issue ? 'on' : ''}" data-act="issue">${s.issue ? 'Change issue' : 'Issue'}</button>
+      ${s.issue ? '<button type="button" class="key" data-act="fixed">Fixed</button>' : ''}
       <button type="button" class="key" data-act="empty">Mark empty</button>
     </div>${s.opened ? '<p class="small">Already open, so Opened isn\'t offered.</p>' : ''}
     ${wide.matches ? `<form id="leftForm" class="row"><label class="small" for="leftIn">Left, weighed or guessed</label><input id="leftIn" class="mini mono" name="g" inputmode="numeric" placeholder="${esc(s.left?.grams ?? '')}"><select class="mini" name="from"><option>Used</option><option>Guess</option></select><button class="key" type="submit">Set</button></form>` : ''}` : '<p class="small">Empty. Kept for its history.</p>'}
-    ${move}</section>`;
+    ${move}${issues}</section>`;
 }
 
 // ---------- Add spools (FM-S09, FM-R10) ----------
@@ -318,7 +323,8 @@ function addView() {
     ${pick}
     <div class="row"><label class="small">How many <input class="mini mono" data-add="count" inputmode="numeric" value="${esc(a.count)}" size="3"></label>
       <label class="small">Net weight, g <input class="mini mono" data-add="net" inputmode="numeric" value="${esc(a.net)}" size="5"></label>
-      <label class="small">Place <select class="mini" data-add="place">${['Sealed', 'Open'].map((p) => `<option ${a.place === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label></div>
+      <label class="small">Place <select class="mini" data-add="place">${['Sealed', 'Open'].map((p) => `<option ${a.place === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+      <label class="small">Issue <select class="mini" data-add="issue"><option value="">None</option>${ISSUES.map((t) => `<option ${a.issue === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
     <div class="row"><button type="button" class="key go" data-act="doadd" ${ready ? '' : 'disabled'}>Add ${plural(Math.max(1, parseInt(a.count, 10) || 1), 'spool')}</button><button type="button" class="key" data-act="view" data-v="shelf">Cancel</button>
       <span class="small">New IDs from <span class="mono">FM-${String(S.rec.meta.nextSpool).padStart(3, '0')}</span>.</span></div>`);
 }
@@ -343,11 +349,11 @@ function reviewView() {
   const rows = p.changes.map((c, j) => {
     const f = c.filament || getFilament(S.rec, getSpool(S.rec, c.spool)?.filament) || {};
     const what = c.type === 'newSpools' ? `${c.count > 1 ? `${c.count} × ` : ''}${esc(filamentLine(f))} · ${grams(c.net)}` : c.type === 'spoolOpened' ? `${esc(c.spool)} opened` : c.type === 'spoolEmpty' ? `${esc(c.spool)} empty`
-      : c.type === 'spoolUsed' ? `${esc(c.spool)} less ${grams(c.grams)}` : `${esc(c.spool)} to ${esc(placeText(c.to))}`;
+      : c.type === 'spoolUsed' ? `${esc(c.spool)} less ${grams(c.grams)}` : c.type === 'spoolIssue' ? `${esc(c.spool)} ${c.issue ? 'has an issue' : 'fixed'}` : `${esc(c.spool)} to ${esc(placeText(c.to))}`;
     const dot = c.sure === 'Sure' ? 'ok' : c.sure === 'Likely' ? 'likely' : 'guess';
     return `<label class="prow"><input type="checkbox" data-act="tick" data-v="${j}" ${S.ticks.t[j] ? 'checked' : ''}>${sw(f.values)}
       <span class="sm"><b>${esc(colourName(f))}</b><span class="small">${what}${c.textRead ? ` · <span class="mono">“${esc(c.textRead)}”</span>` : ''}</span></span>
-      <span class="small">${esc(c.place || '')}</span><span class="sure ${dot}"><i></i>${esc(c.sure)}</span></label>`;
+      <span class="small">${esc([c.place, c.issue].filter(Boolean).join(' · '))}</span><span class="sure ${dot}"><i></i>${esc(c.sure)}</span></label>`;
   }).join('');
   return tier(0, title, `${src.kind === 'Order' ? `From an order · ${esc(src.seller || '')} · <span class="mono">${esc(src.number || '')}</span> · ${esc(src.date || '')}` : src.kind === 'Bambu Studio' ? `Bambu Studio's AMS list, as of ${esc(src.date || '')}. Line only, not colour` : src.kind === 'Print' ? `${esc(src.job || '')} ran on ${esc(src.date || '')}` : esc(src.kind || '')}`, 'Waiting for you', 'warn', `
     <p class="small">Read by Claude on ${esc(p.read || '')}. Addresses, payment and prices are never copied. Sure and Likely lines are ticked; a Guess is left for you.</p>
@@ -494,7 +500,10 @@ document.addEventListener('click', async (e) => {
     case 'loadpick': { const s = getSpool(S.rec, v); const p = S.sheet.load; S.sheet = null;
       await commit(moveSpool(S.rec, s.id, p, today()), `${name(s)} moved to ${placeText(p)}`); return; }
     case 'closesheet': S.sheet = null; break;
-    case 'move': S.sheet.move = !S.sheet.move; break;
+    case 'move': S.sheet.move = !S.sheet.move; S.sheet.issue = false; break;
+    case 'issue': S.sheet.issue = !S.sheet.issue; S.sheet.move = false; break;
+    case 'setissue': case 'fixed': { const s = getSpool(S.rec, S.sheet.id); const to = act === 'fixed' ? null : v; S.sheet.issue = false;
+      await commit(setIssue(S.rec, s.id, to, today()), `${name(s)} ${to ? `issue: ${to}` : 'fixed'}`); return; }
     case 'opened': { const s = getSpool(S.rec, S.sheet.id); await commit(markOpened(S.rec, s.id, today()), `${name(s)} opened`); return; }
     case 'empty': { const s = getSpool(S.rec, S.sheet.id); await commit(markEmpty(S.rec, s.id, today()), `${name(s)} empty`); return; }
     case 'moveto': { const s = getSpool(S.rec, S.sheet.id); const p = JSON.parse(b.dataset.place); S.sheet.move = false;
@@ -512,8 +521,8 @@ document.addEventListener('click', async (e) => {
     case 'addcolour': S.add.colour = v; break;
     case 'addother': S.add.other = !!v; break;
     case 'doadd': { const f = addFilament(); const n = Math.max(1, parseInt(S.add.count, 10) || 1);
-      const r = addSpools(S.rec, { filament: f, count: n, net: parseInt(S.add.net, 10) || 1000, place: S.add.place, date: today() });
-      if (await commit(r.rec, `Add ${plural(n, 'spool')}: ${f.colour || 'No colour'} ${f.line}`)) { S.view = 'shelf'; S.open = findOpen(r.ids[0]); render(); } return; }
+      const r = addSpools(S.rec, { filament: f, count: n, net: parseInt(S.add.net, 10) || 1000, place: S.add.place, issue: S.add.issue, date: today() });
+      if (await commit(r.rec, `Add ${plural(n, 'spool')}: ${f.colour || 'No colour'} ${f.line}`)) { S.view = 'shelf'; S.add.issue = ''; S.open = findOpen(r.ids[0]); render(); } return; }
     case 'tick': S.ticks.t[+v] = b.checked; break;
     case 'later': S.review += 1; S.ticks = null; break;
     case 'accept': case 'decline': {
@@ -537,13 +546,13 @@ document.addEventListener('change', (e) => {
     if (f.lineId) Object.assign(S.add, { other: false, material: S.catalog?.lines.find((l) => l.id === f.lineId)?.material || 'PLA', line: f.lineId, colour: f.code });
     else Object.assign(S.add, { other: true, o: { brand: f.brand, line: f.line, material: f.material, colour: f.colour, value: f.values?.[0] || '', diameter: f.diameter } });
     render(); }
-  if (t.dataset.add === 'place') S.add.place = t.value;
+  if (['place', 'issue'].includes(t.dataset.add)) S.add[t.dataset.add] = t.value;
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'shelfSearch') { S.q = t.value; S.focus = t.id; render(); }
   else if (t.id === 'matSearch') { S.mq = t.value; S.focus = t.id; render(); }
-  else if (t.dataset.add) { if (['count', 'net'].includes(t.dataset.add)) S.add[t.dataset.add] = t.value; else S.add.o[t.dataset.add] = t.value;
+  else if (t.dataset.add) { if (['count', 'net', 'place', 'issue'].includes(t.dataset.add)) S.add[t.dataset.add] = t.value; else S.add.o[t.dataset.add] = t.value;
     const go = document.querySelector('[data-act="doadd"]'); if (go) { const ready = S.add.other ? S.add.o.line && S.add.o.material : true; go.disabled = !ready; go.textContent = `Add ${plural(Math.max(1, parseInt(S.add.count, 10) || 1), 'spool')}`; } }
 });
 document.addEventListener('submit', async (e) => {

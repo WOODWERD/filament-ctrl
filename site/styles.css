@@ -162,6 +162,7 @@ details.alltools[open]>summary::after{content:"▴";color:var(--accent-text)}
 .lcol,.dcol{display:flex;flex-direction:column;gap:13px;min-width:0}
 .dcol{position:sticky;top:13px}
 .counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(64px,1fr));gap:8px}
+.counts.six{grid-template-columns:repeat(3,minmax(0,1fr))}
 .countb{font:inherit;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 13px;cursor:pointer;display:flex;flex-direction:column;color:var(--ink);min-width:0}
 .countb b{font-size:var(--t-area);font-weight:500}
 .countb span{font-size:var(--t-micro);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--soft)}

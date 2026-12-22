@@ -19,7 +19,7 @@ Both live in the person's private data repo. Filament Ctrl writes `filament-ctrl
       "left": { "grams": 1000, "from": "New", "at": "2026-11-03" },
       "place": { "kind": "Sealed" },
       "opened": null, "order": { "seller": "Bambu Lab store", "number": "4417-2093", "date": "2026-11-03" },
-      "tag": null, "history": [ { "date": "2026-11-06", "what": "Added from order 4417-2093" } ] }
+      "tag": null, "issue": null, "history": [ { "date": "2026-11-06", "what": "Added from order 4417-2093" } ] }
   ],
   "places": { "from": "Set by hand", "at": "2026-11-06" }
 }
@@ -28,6 +28,7 @@ Both live in the person's private data repo. Filament Ctrl writes `filament-ctrl
 - `printer` is what the person tells Filament Ctrl. Any value not given is `null`, and printer fit reads Not known (FM-R66).
 - A filament from Bambu's catalog carries `lineId` and `code`. Another maker's has them `null`. `values` is empty for No colour (FM-E07).
 - `place.kind` is `Sealed`, `Open`, `AMS` (with `unit` and `slot`, 1 to 4), `External`, or `Empty`.
+- `issue` is what's wrong with the spool in a few plain words, such as `Needs respooling`, `Needs drying` or `Damaged`, or `null`. It sits beside `place`, so a sealed or an open spool can have one. Spools added before x0.0.5 don't carry the field, which means none. Planning leaves out a spool with an issue.
 - `left.from` is `AMS`, `New`, `Used` or `Guess` (the Left term).
 - Spool IDs are `FM-` and three digits or more, given by Filament Ctrl from `meta.nextSpool`, never by the skill.
 - An Empty spool stays, for its history, and drops out of the counts (FM-R06).
@@ -51,13 +52,14 @@ Photo Ctrl's shared format (PH-R90 to PH-R93) with Filament Ctrl's change kinds.
     { "type": "spoolOpened", "spool": "FM-004", "date": "2026-11-05", "sure": "Likely" },
     { "type": "spoolEmpty", "spool": "FM-002", "sure": "Sure" },
     { "type": "spoolMoved", "spool": "FM-011", "to": { "kind": "AMS", "unit": 1, "slot": 2 }, "sure": "Sure" },
-    { "type": "spoolUsed", "spool": "FM-011", "grams": 212, "sure": "Likely", "textRead": "bracket-set.3mf: 212 g" }
+    { "type": "spoolUsed", "spool": "FM-011", "grams": 212, "sure": "Likely", "textRead": "bracket-set.3mf: 212 g" },
+    { "type": "spoolIssue", "spool": "FM-004", "issue": "Needs respooling", "sure": "Sure" }
   ],
   "skipped": [ { "textRead": "PLA Matte - Ash Grey x1", "why": "Refunded" } ]
 }
 ```
 
-- `type`: `newSpools`, `spoolOpened`, `spoolEmpty`, `spoolMoved` or `spoolUsed` (grams off after a print, FM-R34). A multi-pack is one `newSpools` change with its `count` (FM-R16).
+- `type`: `newSpools`, `spoolOpened`, `spoolEmpty`, `spoolMoved`, `spoolUsed` (grams off after a print, FM-R34) or `spoolIssue` (`issue` as in the record, or `null` when it's fixed). `newSpools` can carry an `issue` too, for every spool in it. A multi-pack is one `newSpools` change with its `count` (FM-R16).
 - Every change carries `sure`: `Sure`, `Likely` or `Guess`. Review ticks Sure and Likely, and leaves Guess unticked (FM-U10).
 - Only the fields shown are read. Addresses, payment details and prices are never written, and Filament Ctrl ignores any it finds (FM-R52).
 - `source.kind` is `Order`, `Bambu Studio` (the AMS list, FM-R28; accepting it marks the places From Bambu Studio) or `Print` (FM-R34).
