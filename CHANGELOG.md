@@ -2,6 +2,10 @@
 
 What changed in each version of Filament Ctrl, newest first. Versions are x-numbers while Filament Ctrl is a public beta.
 
+## x0.0.9 — 2026-12-27
+
+- The All WOODWERD tools menu lists Tool Profiles, the shared library of tool profiles.
+
 ## x0.0.8 — 2026-12-27
 
 - The guide calls the shared how-to site by its new name, the WOODWERD Toolkit site. The link is the same.
