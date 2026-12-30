@@ -2,6 +2,10 @@
 
 What changed in each version of Filament Ctrl, newest first. Versions are x-numbers while Filament Ctrl is a public beta.
 
+## x0.0.12 — 2026-12-29
+
+- Know Tools moved to Know it, a new group in the All WOODWERD tools menu.
+
 ## x0.0.11 — 2026-12-28
 
 - The page's title says what the tool is for, so searches can find it.
