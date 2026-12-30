@@ -2,6 +2,10 @@
 
 What changed in each version of Filament Ctrl, newest first. Versions are x-numbers while Filament Ctrl is a public beta.
 
+## x0.0.13 — 2026-12-29
+
+- The All WOODWERD tools menu lists Know 3D Printing under Know it, in place of the Support-free library.
+
 ## x0.0.12 — 2026-12-29
 
 - Know Tools moved to Know it, a new group in the All WOODWERD tools menu.
